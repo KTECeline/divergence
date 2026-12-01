@@ -55,7 +55,13 @@ class LogisticCalibrator:
 
     @classmethod
     def load(cls, path=CALIBRATION_MODEL_PATH) -> "LogisticCalibrator":
+        """Read saved weights. The file must agree with this code: one weight per named
+        feature, and the FLAG cut-off it was saved with (verdicts use FLAG_THRESHOLD)."""
         d = json.loads(path.read_text())
+        if len(d["coef"]) != len(d["feature_names"]):
+            raise ValueError(f"{path}: {len(d['coef'])} weights for {len(d['feature_names'])} features")
+        if d.get("threshold", FLAG_THRESHOLD) != FLAG_THRESHOLD:
+            raise ValueError(f"{path}: saved with FLAG threshold {d['threshold']}, this code uses {FLAG_THRESHOLD}")
         cal = cls(tuple(d["feature_names"]))
         cal.model.classes_ = np.array([0, 1])
         cal.model.coef_ = np.array([d["coef"]])

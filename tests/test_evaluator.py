@@ -1,4 +1,4 @@
-"""Unit tests for the AGT adapter, DivergenceEvaluator (build order item 10) and the Exp 1 metrics.
+"""Unit tests for the AGT adapter, DivergenceEvaluator and the Exp 1 metrics.
 
 A fake encoder and a hand-set calibrator keep these independent of the saved models.
 """

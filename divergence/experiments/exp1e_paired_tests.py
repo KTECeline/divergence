@@ -26,6 +26,7 @@ import pandas as pd
 from divergence.config import RANDOM_SEED, RESULTS_DIR
 from divergence.experiments.exp1_baseline_comparison import MAIN
 from divergence.metrics import mcnemar_test, paired_auc_delta_ci
+from divergence.experiments.common import load_exp1_predictions
 
 COMPARE = ["Pretrained encoder + flags", "Flags only (any flag)",
            "Behaviour-only (rules, no description)", "AGT-only (rule policy on audit log)",
@@ -50,7 +51,7 @@ def fa_delta_ci(verdict_a, verdict_b, groups, n_boot: int = 2000, level: float =
 
 
 def main() -> None:
-    p = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv")
+    p = load_exp1_predictions()
     y, groups = p["label"].values, p["group"].values
     neg, pos = y == 0, y == 1
     main_s, main_v = p[f"{MAIN}|score"].values, p[f"{MAIN}|verdict"].values

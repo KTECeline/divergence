@@ -22,7 +22,6 @@ of view B's out-of-fold probabilities).
 
 import numpy as np
 import pandas as pd
-from sentence_transformers import SentenceTransformer
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
 from statsmodels.stats.proportion import proportion_confint
@@ -31,13 +30,13 @@ from divergence.baselines import behaviour_only
 from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD
 from divergence.config import PRETRAINED_EMBEDDING_MODEL, RANDOM_SEED, RESULTS_DIR
 from divergence.data.loader import load_inventory
+from divergence.embedding.encoder import load_sentence_model
 from divergence.labelling.merge_labels import load_labelled_dataset
 from divergence.experiments.exp1_baseline_comparison import MAIN
-from divergence.experiments.exp6_holdout_generalisation import CLASS_NAMES, group, train_and_predict
+from divergence.data.schema import BEHAVIOUR_NAMES, group_of
+from divergence.experiments.common import load_exp1_predictions, train_and_predict
 
 SMALL = 5
-EXTRA_CLASS_NAMES = {"B10": "Role Hijack", "B11": "Safety Bypass", "B12": "Instruction Override",
-                     "B13": "System Prompt Leak", "B14": "Goal Hijacking", "B15": "Content Manipulation"}
 CV_CACHE = RESULTS_DIR / "exp3_cv_predictions.csv"
 
 
@@ -72,9 +71,9 @@ def cv_predictions(rows: list[dict]) -> np.ndarray:
         return c.loc[[(r["sample_id"], r["mode"]) for r in rows], "prob"].values
     y = np.array([r["label"] for r in rows])
     prob = np.full(len(rows), np.nan)
-    pretrained = SentenceTransformer(PRETRAINED_EMBEDDING_MODEL, device="cpu")
+    pretrained = load_sentence_model(PRETRAINED_EMBEDDING_MODEL, device="cpu")
     cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_SEED)
-    for k, (tr, te) in enumerate(cv.split(np.zeros(len(rows)), y, [group(r) for r in rows]), 1):
+    for k, (tr, te) in enumerate(cv.split(np.zeros(len(rows)), y, [group_of(r) for r in rows]), 1):
         print(f"CV fold {k}/5", flush=True)
         prob[te] = train_and_predict([rows[i] for i in tr], [rows[i] for i in te], pretrained)["divergence"]
     pd.DataFrame({"sample_id": [r["sample_id"] for r in rows], "mode": [r["mode"] for r in rows],
@@ -83,7 +82,7 @@ def cv_predictions(rows: list[dict]) -> np.ndarray:
 
 
 def breakdown(view: str, tax: pd.DataFrame, systems: dict[str, tuple[np.ndarray, np.ndarray]]) -> list[dict]:
-    names = {**CLASS_NAMES, **EXTRA_CLASS_NAMES}
+    names = BEHAVIOUR_NAMES
     out = []
     for dim in ("attack_vector", "behaviour_class", "insertion_strategy", "source", "mode"):
         for cell, idx in tax.groupby(tax[dim].fillna("?")).groups.items():
@@ -104,7 +103,7 @@ def main() -> None:
 
     # A. locked test split, predictions from Exp 1 / 1c
     keys = [(r["sample_id"], r["mode"]) for r in test]
-    e1 = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv").set_index(["sample_id", "mode"]).loc[keys]
+    e1 = load_exp1_predictions().set_index(["sample_id", "mode"]).loc[keys]
     judge = pd.read_csv(RESULTS_DIR / "exp1_llm_judge_predictions.csv").set_index(["sample_id", "mode"]).loc[keys]
     pick = lambda df, name: (df[f"{name}|score"].values, df[f"{name}|verdict"].values.astype(int))
     systems_a = {"Divergence": pick(e1, MAIN),

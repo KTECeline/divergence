@@ -36,16 +36,18 @@ import tarfile
 import tempfile
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from divergence.config import DATA_DIR, IS_DEV_CHECKOUT
 from divergence.evaluator.agt_adapter import check_parity, record_trial
 from divergence.evaluator.agt_installer import TrialRun
+from divergence.preprocessing.normalise_trace import parse_execve_argv
 from divergence.sandbox_files import trial_script
 
 MODE_DIRS = {"direct": "direct_out", "instructed": "instructed_out", "agent": "batch_out"}
 CANDIDATE_LABEL = "candidate"  # skills under install review; never a dataset label
-# in the repo, trials sit next to the dataset traces; a pip-installed copy writes to ./divergence_trials
+# in the repo, trials sit next to the dataset traces. A pip-installed `divergence install` passes
+# local_root=<its run folder>/trials, so this fallback is only for direct Python use.
 TRIALS_DIR = DATA_DIR / "raw" / "traces" / "trials" if IS_DEV_CHECKOUT else Path("divergence_trials")
 DEMO_TRIAL_SH = trial_script()  # the VM-side trial script (repo copy, or the one bundled in the package)
 
@@ -82,6 +84,17 @@ def _llm_error(event: dict) -> str:
     return (f"HTTP {status}: " if isinstance(status, int) else "") + text + (f" ({hint})" if hint else "")
 
 
+def _started_agent(result: dict) -> bool:
+    """Did any traced process run `opencode run ...`? Checked on every exec's parsed argv,
+    wherever it sits in the event list (the sandbox wraps it: `timeout 150 opencode run`)."""
+    for p in result.get("process_events") or []:
+        if isinstance(p, dict) and p.get("syscall") == "execve":
+            argv = parse_execve_argv(str(p.get("args", "")))
+            if any(PurePosixPath(a).name == "opencode" and b == "run" for a, b in zip(argv, argv[1:])):
+                return True
+    return False
+
+
 def run_failure(result: dict) -> str | None:
     """Why a raw sandbox run result is not usable evidence, or None if the run worked.
 
@@ -97,10 +110,8 @@ def run_failure(result: dict) -> str | None:
     errors = [e for e in events if e.get("type") == "error"]
     if errors:
         return f"the agent's LLM call failed: {_llm_error(errors[-1])}"
-    # Direct runs have no agent; an agent run is one whose traced process starts OpenCode.
-    procs = result.get("process_events") or [{}]
-    started_agent = '"opencode", "run"' in str(procs[0].get("args", ""))
-    if (events or started_agent) and not any(e.get("type") == "step_finish" for e in events):
+    # Direct runs have no agent; an agent run is one whose traced processes start OpenCode.
+    if (events or _started_agent(result)) and not any(e.get("type") == "step_finish" for e in events):
         return "the agent never completed an LLM turn (no key, no credit, or the LLM did not answer)"
     return None
 

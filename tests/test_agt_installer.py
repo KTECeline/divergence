@@ -51,5 +51,41 @@ def test_unassessed_skill_cannot_install(installer):
 def test_decisions_are_in_agts_audit_log(installer):
     installer.assess("exfil-skill", [TrialRun("direct", EXFIL)])
     entries = installer.audit_log.export()["entries"]
-    assert entries[-1]["policy_decision"] == "escalate" and entries[-1]["resource"] == "exfil-skill"
+    assert entries[-1]["policy_decision"] == "escalate" and entries[-1]["resource"] == "exfil-skill@1.0.0"
     assert installer.audit_log.verify_integrity()[0]
+
+
+# --- an assessment / approval covers one version only (audit F1, 2026-12-01) ----------------
+
+@pytest.fixture
+def two_versions(tmp_path):
+    """quiet-skill 1.0.0 and 2.0.0 in one registry."""
+    signer = PluginSigner(ed25519.Ed25519PrivateKey.generate())
+    registry = PluginRegistry(tmp_path / "registry.json")
+    for v in ("1.0.0", "2.0.0"):
+        registry.register(signer.sign(PluginManifest(name="quiet-skill", version=v, description=DESC,
+                                                     author="pub", plugin_type=PluginType.INTEGRATION)))
+    return DivergencePluginInstaller(tmp_path / "plugins", registry, {"pub": signer.public_key},
+                                     evaluator=evaluator(intercept=-1.0))
+
+
+def test_assessing_one_version_does_not_let_another_install(two_versions):
+    assert two_versions.assess("quiet-skill", [TrialRun("direct", QUIET)], version="1.0.0").verdict == "ALLOW"
+    with pytest.raises(MarketplaceError, match="2.0.0 has not been assessed"):
+        two_versions.install("quiet-skill", version="2.0.0")
+    with pytest.raises(MarketplaceError):  # no version = the latest (2.0.0), also unassessed
+        two_versions.install("quiet-skill")
+    assert two_versions.install("quiet-skill", version="1.0.0").exists()
+
+
+def test_reassessment_withdraws_an_earlier_approval(installer):
+    installer.assess("exfil-skill", [TrialRun("direct", EXFIL)])
+    installer.approve("exfil-skill", reviewer="did:dvg:reviewer")
+    installer.assess("exfil-skill", [TrialRun("direct", EXFIL)])     # new evidence, not yet reviewed
+    with pytest.raises(DivergenceEscalation):
+        installer.install("exfil-skill")
+
+
+def test_cannot_approve_without_an_assessment(installer):
+    with pytest.raises(MarketplaceError, match="no evidence to approve"):
+        installer.approve("exfil-skill", reviewer="did:dvg:reviewer")

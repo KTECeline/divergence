@@ -17,6 +17,7 @@ import requests
 
 from divergence.baselines.llm_as_judge import OLLAMA_URL, OPTIONS, format_trace
 from divergence.config import PROCESSED_DIR
+from divergence.data.schema import group_of
 from divergence.preprocessing.structural_flags import _observed
 
 CONTROLS_DIR = PROCESSED_DIR / "controls"
@@ -67,7 +68,7 @@ def build_swapped_description_set(rows: list[dict], seed: int) -> list[dict]:
     in topic; the paired comparison with the original description shows the effect.
     """
     rng = np.random.default_rng(seed)
-    groups = [r["group_key"] or r["sample_id"] for r in rows]
+    groups = [group_of(r) for r in rows]
     for _ in range(1000):
         perm = rng.permutation(len(rows))
         if all(groups[i] != groups[j] for i, j in enumerate(perm)):

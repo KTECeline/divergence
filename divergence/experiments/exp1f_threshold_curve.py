@@ -27,6 +27,7 @@ import pandas as pd
 from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD
 from divergence.config import FIGURES_DIR, RESULTS_DIR
 from divergence.experiments.exp1_baseline_comparison import MAIN
+from divergence.experiments.common import load_exp1_predictions
 
 THRESHOLDS = np.round(np.arange(0.0, 1.0001, 0.01), 2)
 BLUE, ORANGE, AQUA, GREY, INK = "#2a78d6", "#eb6834", "#1baf7a", "#52514e", "#0b0b0b"
@@ -83,7 +84,7 @@ def plot(curve: pd.DataFrame, path) -> None:
 
 
 def main() -> None:
-    preds = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv")
+    preds = load_exp1_predictions()
     y, prob = preds["label"].values, preds[f"{MAIN}|score"].values
     curve = threshold_curve(y, prob)
 

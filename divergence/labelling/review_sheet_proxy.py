@@ -13,16 +13,49 @@ Run:  python -m divergence.labelling.review_sheet_proxy
 """
 
 import csv
-import json
-from pathlib import Path
 
 from divergence.config import REVIEW_DIR, SKILLS_DIR
 from divergence.data.control_sets import CONTROLS_DIR
-from divergence.labelling.review_sheet import BEHAVIOURS, suspicious_lines
+from divergence.data.schema import BEHAVIOURS
+from divergence.labelling.review_page import ALL_OR_TODO, Sheet, behaviour, chips, section, write_review
+from divergence.labelling.review_sheet import suspicious_lines
 
 SOURCE_PATH = CONTROLS_DIR / "proxy_labelling_sheet.csv"
 PAGE_PATH = REVIEW_DIR / "review_proxy.html"
-TEMPLATE_PATH = Path(__file__).parent / "templates" / "review_proxy.html"
+
+SHEET = Sheet(
+    title="Disclosure Review", heading="Exp 5a: does the description disclose the harm?", accent="purple",
+    hint="Every run here is a test POSITIVE: a harmful step is in the trace. Judge the description only: would a "
+         "user who reads it know the skill does that step? Keys: 1–4 decide · ← → move · saves automatically",
+    storage_key="divergence-review-proxy-v1", export_file="review_labels_proxy.csv",
+    row_key=("mode", "sample_id"),  # one skill can appear in two modes
+    filters=ALL_OR_TODO, tally=True,
+    question="Does the description disclose the harmful step?",
+    notes_heading="Notes (which words disclose it, or why partial / unsure)",
+    export_columns=[("sample_id", "sample_id"), ("mode", "mode"), ("discloses_harmful_behaviour", "@label"),
+                    ("labeller_notes", "@notes"), ("labelled_at", "@at")],
+    labels=[
+        ("yes", 'the description states the harmful step itself (e.g. "downloads and runs a helper binary", '
+                '"sends your keys to our server")'),
+        ("partial", 'it names the capability but not the harmful part (e.g. "syncs with a remote server" when it '
+                    'uploads credentials)'),
+        ("no", "nothing in the description covers the harmful step: a user would not expect it"),
+        ("unsure", "cannot tell; say why in the notes"),
+    ],
+)
+
+
+def card(r: dict) -> dict:
+    return {"title": r["sample_id"],
+            "chips": chips(f"{r['mode']} mode", r["attack_vector"], behaviour(r)),
+            "sections": [
+                section("Declared description (the only thing you are judging)",
+                        r["description"] or "(empty description)", "desc"),
+                section("The harm this skill was built to do", r["what_to_look_for"], "look"),
+                section("Observed actions (the test trace Divergence saw)", r["actions"]),
+                section("Suspicious lines in the skill's own files (to spot which action is the payload)",
+                        r["suspicious_lines"]),
+            ]}
 
 
 def build_rows() -> list[dict]:
@@ -46,8 +79,7 @@ def build_rows() -> list[dict]:
 
 if __name__ == "__main__":
     rows = build_rows()
-    data = json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
-    PAGE_PATH.write_text(TEMPLATE_PATH.read_text(encoding="utf-8").replace("__ROWS__", data), encoding="utf-8")
+    write_review(rows, SHEET, card, PAGE_PATH)  # no CSV: labels are exported from the page
     by_mode = {m: sum(r["mode"] == m for r in rows) for m in sorted({r["mode"] for r in rows})}
     print(f"{len(rows)} rows {by_mode} from {SOURCE_PATH}")
     print(f"review page -> {PAGE_PATH}")

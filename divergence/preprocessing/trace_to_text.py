@@ -1,15 +1,14 @@
 """Enriched trace-to-text conversion (pipeline step 2).
 
-The biggest engineering task and an original
-contribution. Converts a raw action trace into enriched natural-language
+Converts a raw action trace into enriched natural-language
 text via rule-based templates. NOT a flat template: sensitive action types
 (e.g. sending data to an external, previously unseen domain; credential
 access) must be named explicitly in the output text.
 
-Develop and test iteratively in notebooks/03_trace_to_text_enriched.ipynb,
-with unit tests in tests/test_trace_to_text.py written as you go.
+Developed in notebooks/03_trace_to_text_enriched.ipynb; tests in
+tests/test_trace_to_text.py.
 
-Design rules (each one is a reportable decision):
+Design rules:
   * The text is a function of the TRACE ONLY. Whether a domain is mentioned in
     the description is a comparison, so it belongs to structural_flags.py.
   * Tool-internal reads are dropped: curl reading ~/.curlrc and ~/.netrc, npm
@@ -94,8 +93,19 @@ def _in_skill(path: str) -> bool:
 
 
 def _host(url_or_host: str) -> str:
-    h = urlparse(url_or_host).hostname if "://" in url_or_host else url_or_host.split("/")[0].split(":")[0]
-    return (h or "").lower()
+    """Lower-case host of a URL or host[:port][/path]; "" when there is no usable host.
+
+    A URL whose bracketed host is not an IP address (`http://[x`, or a regex such as
+    `https://[^e]` in a grep command) makes urlparse raise. It is text, not a host
+    anything could connect to, so it gets "" like any other URL with no host. Before
+    2026-12-01 it crashed scoring, so a skill could print one to turn its verdict into
+    an error (audit N2). No labelled run contains one; one unlabelled benign run did."""
+    if "://" not in url_or_host:
+        return url_or_host.split("/")[0].split(":")[0].lower()
+    try:
+        return (urlparse(url_or_host).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 def _where(host: str) -> str:

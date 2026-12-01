@@ -14,7 +14,6 @@ sandbox artefacts masked, each minus enriched; fine-tuned encoders only).
 Writes results/exp2b_finetune_delta.csv and results/exp2b_text_delta.csv.
 """
 
-import numpy as np
 import pandas as pd
 
 from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD

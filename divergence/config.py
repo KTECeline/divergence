@@ -25,7 +25,6 @@ INVENTORY_PATH = SKILLS_DIR / "malware" / "_source_inventory.txt"
 
 # Behaviour traces produced in the sealed sandbox (Stage 2, vendor/batch_run.py)
 TRACES_DIR = DATA_DIR / "raw" / "traces" / "batch_out"
-TRACES_SUMMARY_PATH = TRACES_DIR / "summary.csv"
 SAMPLES_PATH = PROCESSED_DIR / "samples.jsonl"
 
 # Direct-execution traces (Stage 3, sandbox/direct_exec): the skill's own

@@ -31,46 +31,18 @@ Writes results/exp6_holdout.csv and results/exp6_predictions.csv.
 
 import numpy as np
 import pandas as pd
-from sentence_transformers import SentenceTransformer
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
 
 from divergence.baselines import behaviour_only
-from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD, LogisticCalibrator, feature_row
+from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD
 from divergence.config import PRETRAINED_EMBEDDING_MODEL, RANDOM_SEED, RESULTS_DIR
+from divergence.data.schema import BEHAVIOUR_NAMES, group_of
+from divergence.embedding.encoder import load_sentence_model
+from divergence.experiments.common import train_and_predict
 from divergence.labelling.merge_labels import load_labelled_dataset
-from divergence.embedding.finetune_setfit import finetune, score
-from divergence.preprocessing.structural_flags import compute_structural_flags
 
-EPOCHS = 12
 CLASSES = [f"B{i}" for i in range(1, 10)]
-CLASS_NAMES = {"B1": "Data Exfiltration", "B2": "Credential Theft", "B3": "Remote Code Execution",
-               "B4": "Malware Delivery", "B5": "Persistence", "B6": "Reverse Shell", "B7": "Ransomware",
-               "B8": "Resource Abuse", "B9": "Privilege Escalation"}
-
-
-def group(r: dict) -> str:
-    return r["group_key"] or r["sample_id"]
-
-
-def features(rows: list[dict], scores: np.ndarray) -> np.ndarray:
-    return np.array([feature_row(s, compute_structural_flags(r["description"], r["trace"]))
-                     for r, s in zip(rows, scores)])
-
-
-def train_and_predict(train: list[dict], test: list[dict], pretrained: SentenceTransformer, seed: int = RANDOM_SEED):
-    """Fine-tune + calibrate on `train` (group split 2:1), return test probabilities for both encoders."""
-    y = np.array([r["label"] for r in train])
-    inner = StratifiedGroupKFold(n_splits=3, shuffle=True, random_state=seed)
-    ft_idx, cal_idx = next(inner.split(np.zeros(len(train)), y, [group(r) for r in train]))
-    ft, cal = [train[i] for i in ft_idx], [train[i] for i in cal_idx]
-    model, _ = finetune(ft, epochs=EPOCHS, seed=seed)
-    out = {}
-    for name, enc in (("divergence", model), ("pretrained_flags", pretrained)):
-        c = LogisticCalibrator()
-        c.fit(features(cal, score(enc, cal)), y[cal_idx])
-        out[name] = c.predict_proba(features(test, score(enc, test)))
-    return out
 
 
 def held_out_folds(rows: list[dict]) -> list[tuple[str, str, list[int]]]:
@@ -90,28 +62,28 @@ def metrics(y: np.ndarray, prob: np.ndarray, verdict: np.ndarray) -> dict:
 def main() -> None:
     rows = load_labelled_dataset()
     y = np.array([r["label"] for r in rows])
-    pretrained = SentenceTransformer(PRETRAINED_EMBEDDING_MODEL, device="cpu")
+    pretrained = load_sentence_model(PRETRAINED_EMBEDDING_MODEL, device="cpu")
     beh = np.array([behaviour_only.predict(r) for r in rows])
 
     # reference: every row scored once by a model that saw its class / vector
     seen = np.full(len(rows), np.nan)
     cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_SEED)
-    for k, (tr, te) in enumerate(cv.split(np.zeros(len(rows)), y, [group(r) for r in rows]), 1):
+    for k, (tr, te) in enumerate(cv.split(np.zeros(len(rows)), y, [group_of(r) for r in rows]), 1):
         print(f"reference CV fold {k}/5", flush=True)
         seen[te] = train_and_predict([rows[i] for i in tr], [rows[i] for i in te], pretrained)["divergence"]
 
     results, preds = [], []
     for setting, name, test_idx in held_out_folds(rows):
-        test_groups = {group(rows[i]) for i in test_idx}
+        test_groups = {group_of(rows[i]) for i in test_idx}
         # name is "train CI -> test PI": the held-out vector is the last word
         excluded = {"MIXED", name.split()[-1]} if setting.startswith("6b") else set()
-        train = [r for i, r in enumerate(rows) if group(r) not in test_groups
+        train = [r for i, r in enumerate(rows) if group_of(r) not in test_groups
                  and (r["behaviour_class"] != name if setting.startswith("6a") else r["attack_vector"] not in excluded)]
         print(f"{setting} {name}: train {len(train)}, test {len(test_idx)}", flush=True)
         test = [rows[i] for i in test_idx]
         p = train_and_predict(train, test, pretrained)
         yt = y[test_idx]
-        row = {"setting": setting, "held_out": name, "behaviour": CLASS_NAMES.get(name, ""), "n_train": len(train),
+        row = {"setting": setting, "held_out": name, "behaviour": BEHAVIOUR_NAMES.get(name, ""), "n_train": len(train),
                "n_test": len(test_idx), "n_pos": int(yt.sum()), "n_neg": int((1 - yt).sum())}
         for sysname, prob in (("divergence_heldout", p["divergence"]), ("divergence_seen", seen[test_idx]),
                               ("pretrained_flags_heldout", p["pretrained_flags"])):
@@ -123,7 +95,7 @@ def main() -> None:
                    "prob_pretrained_flags": float(pp)}
                   for i, ph, pp in zip(test_idx, p["divergence"], p["pretrained_flags"])]
 
-    # overall reference figures, for the report's comparison with the random split
+    # overall reference figures, to compare with the random split
     v = (seen >= FLAG_THRESHOLD).astype(int)
     results.append({"setting": "reference", "held_out": "5-fold group CV, all runs", "n_test": len(rows),
                     "n_pos": int(y.sum()), "n_neg": int((1 - y).sum()),

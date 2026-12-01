@@ -35,7 +35,7 @@ IP_PROXY="172.30.0.3"
 IP_DNS="172.30.0.4"
 BASE_IMAGE="malskillbench/verification-sandbox:latest"
 SYNTH_IMAGE="dvg/sandbox-synthetic:latest"
-CURL_IMAGE="curlimages/curl:latest"
+CURL_IMAGE="curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93"  # pinned: same image as demo_trial.sh
 
 step() { printf '\n== %s\n' "$*"; }
 info() { printf '   %s\n' "$*"; }

@@ -1,4 +1,4 @@
-"""Unit tests for the contrastive fine-tuning pairs (build order item 8).
+"""Unit tests for the contrastive fine-tuning pairs.
 
 The label direction is the easy bug here: label 1 means INCONSISTENT, so its
 pair must be trained towards cosine 0, never 1.

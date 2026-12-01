@@ -14,7 +14,9 @@
 # Needs: Lima 2.x (`brew install lima`), about 30 GiB of disk and 6 GiB of RAM
 # for the VM, and an OpenRouter API key (asked for, input hidden; or export
 # OPENROUTER_API_KEY first). Give the key a low credit limit: a skill cannot
-# read it, but it can spend credit through the proxy.
+# read it, and its own code cannot reach the proxy (demo_trial.sh takes the proxy off
+# the sandbox network for a direct run), but in the agent runs a skill's instructions
+# steer the agent, which can spend credit through the proxy.
 #
 # What it does (the manual version, with the reasons, is sandbox/setup_notes.md):
 #   1. creates the VM from sandbox/lima/dvg-lab.yaml (Ubuntu 24.04, no shared folders)

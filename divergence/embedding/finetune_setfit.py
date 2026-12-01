@@ -28,6 +28,8 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
 
 from divergence.config import FINETUNED_EMBEDDING_DIR, PRETRAINED_EMBEDDING_MODEL, RANDOM_SEED
+from divergence.data.schema import group_of
+from divergence.embedding.encoder import load_sentence_model
 from divergence.embedding.similarity import consistency_scores
 from divergence.preprocessing.trace_to_text import trace_to_enriched_text
 
@@ -46,7 +48,7 @@ def pair_dataset(rows: list[dict], text_fn=trace_to_enriched_text) -> Dataset:
 def finetune(rows: list[dict], text_fn=trace_to_enriched_text, epochs: int = 3, seed: int = RANDOM_SEED,
              base: str = PRETRAINED_EMBEDDING_MODEL) -> tuple[SentenceTransformer, list[dict]]:
     """Fine-tune a fresh copy of the base encoder; returns it and the logged loss per step."""
-    model = SentenceTransformer(base, device="cpu")       # CPU: reproducible, and fast enough
+    model = load_sentence_model(base, device="cpu")       # CPU: reproducible, and fast enough
     args = SentenceTransformerTrainingArguments(
         output_dir=tempfile.mkdtemp(prefix="dvg-setfit-"), num_train_epochs=epochs,
         per_device_train_batch_size=BATCH_SIZE, learning_rate=LEARNING_RATE, warmup_ratio=0.1,
@@ -70,7 +72,7 @@ def cv_auc(rows: list[dict], text_fn=trace_to_enriched_text, epochs: int = 3, n_
            seed: int = RANDOM_SEED) -> float:
     """Mean held-out-fold AUC inside the given rows, folds grouped by skill so variants stay together."""
     y = np.array([r["label"] for r in rows])
-    groups = [r["group_key"] or r["sample_id"] for r in rows]
+    groups = [group_of(r) for r in rows]
     folds = StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=seed)
     aucs = []
     for tr, va in folds.split(np.zeros(len(rows)), y, groups):

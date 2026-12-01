@@ -44,6 +44,9 @@ models/**
 !models/**/
 !models/**/README.md
 !models/**/.gitkeep
+# ...except the encoder's auto-written model card: sentence-transformers puts training
+# samples (MalSkillBench skills) in it. The public card is release/hf_model_card.md.
+models/finetuned_embedding/README.md
 
 # ---- Experiment outputs (figures are kept for the report) ----
 results/**/*.csv
@@ -66,4 +69,7 @@ graphify-out/
 release/hf_bundle/
 # FYP report-check skill and its outputs (local only, never pushed)
 .claude/
+# Claude Code's project instructions + the v8 planning notes (local only: the plan predates
+# the AGT 4.1.0 checks, and the code, not the plan, says what was built)
+CLAUDE.md
 notes/doc_check/

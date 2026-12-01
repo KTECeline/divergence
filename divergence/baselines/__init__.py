@@ -1,1 +1,1 @@
-"""Research only: comparison models for Chapter 5 (AGT-only, text-only, behaviour-only, capability overlap, LLM-as-judge)."""
+"""Research only: comparison models for the experiments (AGT-only, text-only, behaviour-only, capability overlap, LLM-as-judge)."""

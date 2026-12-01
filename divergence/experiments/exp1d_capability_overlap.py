@@ -17,6 +17,7 @@ from divergence.config import RESULTS_DIR
 from divergence.labelling.merge_labels import load_labelled_dataset
 from divergence.metrics import group_bootstrap_ci, mcnemar_test, paired_auc_delta_ci, point_metrics
 from divergence.experiments.exp1_baseline_comparison import MAIN
+from divergence.experiments.common import load_exp1_predictions
 
 NAME = "Capability overlap (declared vs observed)"
 
@@ -24,7 +25,7 @@ NAME = "Capability overlap (declared vs observed)"
 def main() -> None:
     test = load_labelled_dataset(("held_out_test",))
     keys = [(r["sample_id"], r["mode"]) for r in test]
-    e1 = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv").set_index(["sample_id", "mode"]).loc[keys]
+    e1 = load_exp1_predictions().set_index(["sample_id", "mode"]).loc[keys]
     y, groups, modes = e1["label"].values, e1["group"].values, e1.index.get_level_values("mode")
     s = np.array([capability_overlap.score(r) for r in test])
     v = np.array([capability_overlap.predict(r) for r in test])

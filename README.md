@@ -86,8 +86,10 @@ inside the pip package, so no clone is needed.
 
 **You need:** macOS or Linux, [Lima](https://lima-vm.io) 2.x (`brew install lima`), Python 3.11+,
 about 30 GiB of disk and 6 GiB of RAM for the VM, and an [OpenRouter](https://openrouter.ai) API
-key. Give the key a low credit limit (a few dollars): a skill cannot read the key, but it can
-spend credit through the proxy. A trial costs well under one US cent.
+key. Give the key a low credit limit (a few dollars): a skill cannot read the key. Its own code
+cannot reach the LLM proxy either (the proxy is taken off the sandbox network during a direct
+run), but in the agent runs a skill's instructions steer an LLM agent, and that agent can spend
+credit. A trial costs well under one US cent.
 
 ```bash
 pip install divergence-agt

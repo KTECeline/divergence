@@ -16,12 +16,13 @@ the fine-tune / calibration splits.
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
 
 from divergence.baselines import agt_only, behaviour_only
 from divergence.baselines.text_only import TextOnlyBaseline
-from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD, feature_row
-from divergence.config import RANDOM_SEED, RESULTS_DIR, VERDICT_FLAG
+from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD
+from divergence.config import RESULTS_DIR, VERDICT_FLAG
+from divergence.data.schema import group_of
+from divergence.experiments.common import EXP1_PREDICTIONS, calibrate
 from divergence.labelling.merge_labels import load_labelled_dataset
 from divergence.embedding.encoder import Encoder
 from divergence.embedding.similarity import consistency_scores
@@ -32,7 +33,7 @@ from divergence.preprocessing.structural_flags import compute_structural_flags
 from divergence.preprocessing.trace_to_text import trace_to_enriched_text
 
 MAIN = "Divergence (full pipeline)"
-# name -> role in the report: the system, a baseline to beat, or a component ablation
+# name -> role: the system, a baseline to beat, or a component ablation
 ROLES = {
     MAIN: "system",
     "AGT-only (rule policy on audit log)": "baseline",
@@ -44,16 +45,6 @@ ROLES = {
     "Flags only (any flag)": "ablation",
     "Pretrained encoder + flags": "ablation",
 }
-
-
-def _group(r) -> str:
-    return r["group_key"] or r["sample_id"]
-
-
-def _calibrated(X_cal, y_cal, X_test) -> np.ndarray:
-    """Logistic regression fitted on the calibration split, as notebook 06 did for the full pipeline."""
-    m = LogisticRegression(max_iter=1000, random_state=RANDOM_SEED).fit(X_cal, y_cal)
-    return m.predict_proba(X_test)[:, 1]
 
 
 def run_systems(test, ft, cal, evaluator: DivergenceEvaluator | None = None):
@@ -89,17 +80,17 @@ def run_systems(test, ft, cal, evaluator: DivergenceEvaluator | None = None):
     flags = lambda rows: np.array([compute_structural_flags(r["description"], r["trace"]).as_list() for r in rows], float)
     f_cal, f_test = flags(cal), flags(test)
     s_cal, s_test = scores_with(ev.encoder, cal), np.array([res.consistency_score for res in results])
-    p = _calibrated(s_cal[:, None], y_cal, s_test[:, None])
+    p = calibrate(s_cal[:, None], y_cal, s_test[:, None])
     out["Fine-tuned score only"] = (p, (p >= FLAG_THRESHOLD).astype(int), p)
     s = f_test.sum(1)
     out["Flags only (any flag)"] = (s, (s > 0).astype(int), None)
     pre = Encoder()
-    p = _calibrated(np.column_stack([scores_with(pre, cal), f_cal]), y_cal,
+    p = calibrate(np.column_stack([scores_with(pre, cal), f_cal]), y_cal,
                     np.column_stack([scores_with(pre, test), f_test]))
     out["Pretrained encoder + flags"] = (p, (p >= FLAG_THRESHOLD).astype(int), p)
 
     preds = pd.DataFrame({"sample_id": [r["sample_id"] for r in test], "mode": [r["mode"] for r in test],
-                          "group": [_group(r) for r in test], "label": [r["label"] for r in test],
+                          "group": [group_of(r) for r in test], "label": [r["label"] for r in test],
                           "dataset_label": [r["dataset_label"] for r in test]})
     for name in ROLES:
         score, verdict, _ = out[name]
@@ -144,7 +135,7 @@ def main() -> None:
     ft, cal = load_labelled_dataset(("finetune",)), load_labelled_dataset(("calibration",))
     preds, _ = run_systems(test, ft, cal)
     RESULTS_DIR.mkdir(exist_ok=True)
-    preds.to_csv(RESULTS_DIR / "exp1_predictions.csv", index=False)
+    preds.to_csv(EXP1_PREDICTIONS, index=False)
     summary = summarise(preds)
     summary.to_csv(RESULTS_DIR / "exp1_results.csv")
     print(summary.round(3).to_string())

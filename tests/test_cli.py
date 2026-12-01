@@ -279,6 +279,32 @@ def test_install_sandbox_failure_exits_3(tmp_path, capsys, monkeypatch):
     assert code == 3 and "sandbox trial failed" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("dev_checkout", [True, False])
+def test_pip_install_keeps_one_install_request_in_one_folder(tmp_path, monkeypatch, dev_checkout):
+    """audit F11: a pip-installed copy no longer writes trials to a second ./divergence_trials folder."""
+    import divergence.config as config
+    import divergence.evaluator.trial_runner as tr
+    seen = {}
+
+    class RecordingRunner:
+        def __init__(self, vm, **kw):
+            seen.update(kw)
+
+        def run(self, name, skill_dir, audit_log):
+            raise TrialError("stop here")
+
+    monkeypatch.setattr(config, "IS_DEV_CHECKOUT", dev_checkout)
+    monkeypatch.setattr(tr, "LimaTrialRunner", RecordingRunner)
+    _fake_installer_model(monkeypatch, 0.0)
+    cli.main(["install", "--skill-dir", str(_skill(tmp_path)), "--out", str(tmp_path / "out")])
+    if dev_checkout:
+        assert "local_root" not in seen                         # research repo: next to the dataset traces
+    else:
+        run_dir = seen["local_root"].parent
+        assert seen["local_root"].name == "trials" and run_dir.parent == tmp_path / "out"
+        assert (run_dir / "plugins").is_dir()                   # same folder as the report and AGT log
+
+
 def test_install_without_a_skill_md_exits_2(tmp_path, capsys):
     assert cli.main(["install", "--skill-dir", str(tmp_path), "--traces-root", str(tmp_path)]) == 2
     assert "no SKILL.md in" in capsys.readouterr().err

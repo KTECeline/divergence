@@ -32,6 +32,7 @@ from statsmodels.stats.proportion import proportion_confint
 from divergence.config import LABELS_DIR, RESULTS_DIR
 from divergence.data.control_sets import CONTROLS_DIR
 from divergence.metrics import group_bootstrap_ci, point_metrics
+from divergence.experiments.common import load_exp1_predictions
 
 LABELS_PATH = LABELS_DIR / "review_labels_proxy.csv"
 SHEET_PATH = CONTROLS_DIR / "proxy_labelling_sheet.csv"
@@ -46,7 +47,7 @@ ORDER = ["no", "partial", "yes"]
 
 def load() -> tuple[pd.DataFrame, pd.DataFrame]:
     """(all 117 test runs with every system's predictions, the 55 labelled positive runs)."""
-    preds = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv")
+    preds = load_exp1_predictions()
     judge = pd.read_csv(RESULTS_DIR / "exp1_llm_judge_predictions.csv")[
         ["sample_id", "mode", f"{JUDGE}|score", f"{JUDGE}|verdict"]]
     test = preds.merge(judge, on=["sample_id", "mode"], how="left", validate="one_to_one")

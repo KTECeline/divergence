@@ -23,6 +23,7 @@ from divergence.config import RESULTS_DIR
 from divergence.labelling.merge_labels import load_labelled_dataset
 from divergence.metrics import group_bootstrap_ci, mcnemar_test, point_metrics
 from divergence.experiments.exp1_baseline_comparison import MAIN
+from divergence.experiments.common import load_exp1_predictions
 
 
 def run_judge(judge: LLMJudge, rows: list[dict]) -> pd.DataFrame:
@@ -49,7 +50,7 @@ def main() -> None:
             print(df[["sample_id", "mode", "verdict", "score", "parse_ok", "reason"]].to_string(index=False))
         return
 
-    preds = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv")
+    preds = load_exp1_predictions()
     rows = load_labelled_dataset(("held_out_test",))
     y, groups, main_v = preds["label"].values, preds["group"].values, preds[f"{MAIN}|verdict"].values
     summary, merged = [], preds[["sample_id", "mode", "group", "label", "dataset_label", f"{MAIN}|verdict"]].copy()

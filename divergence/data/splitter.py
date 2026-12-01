@@ -1,6 +1,6 @@
 """Split the runs into fine-tune / calibration / held-out test, with no leakage.
 
-Viva priority #1: near-duplicates must not straddle splits. Two runs land in
+Near-duplicates must not straddle splits. Two runs land in
 the same group (and so the same split) if they share
   * a group_key — generated variants of one base skill (`x`, `x__CI_B4`,
     `x__PI_B10`) and the benign skill they were made from; or wild samples of
@@ -34,6 +34,12 @@ SPLIT_PATHS = {
     "calibration": CALIBRATION_SPLIT_PATH,
     "held_out_test": HELD_OUT_TEST_SPLIT_PATH,
 }
+
+
+def load_split_map(path=SPLIT_ASSIGNMENT_PATH) -> dict[str, str]:
+    """sample_id -> split name, from the frozen split_assignment.csv."""
+    with open(path, newline="", encoding="utf-8") as f:
+        return {r["sample_id"]: r["split"] for r in csv.DictReader(f)}
 
 
 def leakage_groups(samples: list[SkillSample]) -> list[str]:

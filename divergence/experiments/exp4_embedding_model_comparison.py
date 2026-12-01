@@ -21,18 +21,18 @@ import time
 
 import numpy as np
 import pandas as pd
-from sentence_transformers import SentenceTransformer
 from sklearn.metrics import roc_auc_score
 
 from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD, LogisticCalibrator
 from divergence.config import RESULTS_DIR
+from divergence.embedding.encoder import load_sentence_model
 from divergence.labelling.merge_labels import load_labelled_dataset
 from divergence.embedding.finetune_setfit import finetune, score
 from divergence.metrics import group_bootstrap_ci, mcnemar_test, point_metrics
+from divergence.data.schema import group_of
+from divergence.experiments.common import EPOCHS, features, load_exp1_predictions
 from divergence.experiments.exp1_baseline_comparison import MAIN
-from divergence.experiments.exp6_holdout_generalisation import features
 
-EPOCHS = 12
 ENCODERS = {  # name -> parameters (millions), for the size criterion
     "sentence-transformers/all-MiniLM-L6-v2": 22,
     "sentence-transformers/all-MiniLM-L12-v2": 33,
@@ -44,8 +44,8 @@ ENCODERS = {  # name -> parameters (millions), for the size criterion
 def main() -> None:
     ft, cal, test = (load_labelled_dataset((s,)) for s in ("finetune", "calibration", "held_out_test"))
     y_cal, y_test = np.array([r["label"] for r in cal]), np.array([r["label"] for r in test])
-    groups = [r["group_key"] or r["sample_id"] for r in test]
-    exp1 = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv")
+    groups = [group_of(r) for r in test]
+    exp1 = load_exp1_predictions()
     main_v = exp1.set_index(["sample_id", "mode"]).loc[[(r["sample_id"], r["mode"]) for r in test],
                                                          f"{MAIN}|verdict"].values
 
@@ -56,7 +56,7 @@ def main() -> None:
             print(f"{name} [{variant}]", flush=True)
             t0 = time.time()
             if variant == "pretrained":
-                enc = SentenceTransformer(name, device="cpu")
+                enc = load_sentence_model(name, device="cpu")
             else:
                 enc, _ = finetune(ft, epochs=EPOCHS, base=name)
             train_s = time.time() - t0

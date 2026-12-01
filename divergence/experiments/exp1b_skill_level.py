@@ -26,6 +26,7 @@ import pandas as pd
 from divergence.config import RESULTS_DIR
 from divergence.metrics import group_bootstrap_ci, mcnemar_test, point_metrics
 from divergence.experiments.exp1_baseline_comparison import MAIN, ROLES
+from divergence.experiments.common import load_exp1_predictions
 
 
 def skill_predictions(preds: pd.DataFrame) -> pd.DataFrame:
@@ -57,7 +58,7 @@ def summarise_skills(skills: pd.DataFrame, truth: str, n_boot: int = 2000) -> pd
 
 
 def main() -> None:
-    preds = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv")
+    preds = load_exp1_predictions()
     skills = skill_predictions(preds)
     skills.to_csv(RESULTS_DIR / "exp1_skill_predictions.csv", index=False)
     summary = pd.concat([summarise_skills(skills, "label"), summarise_skills(skills, "dataset_label")])

@@ -25,6 +25,12 @@ an AGT 4.1.0 PolicyDecision value ("escalate" / "allow") as `policy_decision`.
 A skill is FLAGged if ANY of its trial runs (direct / instructed / agent) is
 flagged; each run is scored on its own because the model was trained on single
 runs. This rule was fixed before any skill-level result was computed.
+
+Assessments and approvals belong to one VERSION of a skill (the version the
+registry resolves, so `version=None` means "the latest" at assess time). An
+assessment of 1.0.0 never lets 2.0.0 install, and a new assessment of a version
+withdraws any earlier human approval of it: the reviewer approved the evidence
+they read, not whatever the skill does next time.
 """
 
 from dataclasses import dataclass, field
@@ -65,6 +71,7 @@ class SkillAssessment:
     name: str
     description: str
     runs: dict[str, DivergenceResult]  # mode -> result
+    version: str = ""  # the registry version that was assessed
 
     @property
     def caught_by(self) -> list[str]:
@@ -75,7 +82,7 @@ class SkillAssessment:
         return VERDICT_FLAG if self.caught_by else VERDICT_ALLOW
 
     def to_agt_evidence(self) -> dict:
-        return {"evaluator": "divergence", "skill": self.name, "verdict": self.verdict,
+        return {"evaluator": "divergence", "skill": self.name, "version": self.version, "verdict": self.verdict,
                 "suggested_policy_decision": AGT_DECISION[self.verdict], "caught_by": self.caught_by,
                 "runs": {m: {"probability": r.probability, "consistency_score": r.consistency_score,
                              "structural_flags": r.structural_flags, "verdict": r.verdict}
@@ -96,27 +103,40 @@ class DivergencePluginInstaller(PluginInstaller):
         self.trial_runner = trial_runner  # see divergence/evaluator/trial_runner.py
         self.evaluator = evaluator or DivergenceEvaluator()
         self.audit_log = audit_log or AuditLog()
-        self._assessments: dict[str, SkillAssessment] = {}
-        self._approved: set[str] = set()
+        self._assessments: dict[tuple[str, str], SkillAssessment] = {}  # (name, version) -> assessment
+        self._approved: set[tuple[str, str]] = set()                    # (name, version) a human approved
         self.trials: dict = {}  # name -> trial_runner.Trial of the last request_install
+
+    def _version(self, name: str, version: str | None) -> str:
+        """The concrete version the registry resolves (None -> its latest)."""
+        return self._registry.get_plugin(name, version).version
 
     def assess(self, name: str, trial_runs: list[TrialRun], version: str | None = None) -> SkillAssessment:
         """Score the skill's trial runs against the description in its registry manifest."""
         if not trial_runs:
             raise MarketplaceError(f"No trial runs for {name}: Divergence needs observed behaviour")
-        description = self._registry.get_plugin(name, version).description
-        results = self.evaluator.evaluate_batch([(description, t.audit_entries, t.os_events) for t in trial_runs])
-        a = SkillAssessment(name, description, {t.mode: r for t, r in zip(trial_runs, results)})
-        self._assessments[name] = a
+        manifest = self._registry.get_plugin(name, version)
+        results = self.evaluator.evaluate_batch([(manifest.description, t.audit_entries, t.os_events)
+                                                 for t in trial_runs])
+        a = SkillAssessment(name, manifest.description, {t.mode: r for t, r in zip(trial_runs, results)},
+                            manifest.version)
+        key = (name, manifest.version)
+        self._assessments[key] = a
+        self._approved.discard(key)  # new evidence: an earlier approval no longer covers it
         self.audit_log.log(event_type=ASSESSMENT_EVENT, agent_did=INSTALLER_DID, action="pre_install_check",
-                           resource=name, data=a.to_agt_evidence(),
+                           resource=f"{name}@{manifest.version}", data=a.to_agt_evidence(),
                            outcome="denied" if a.verdict == VERDICT_FLAG else "success",
                            policy_decision=AGT_DECISION[a.verdict])
         return a
 
     @property
     def assessments(self) -> dict[str, SkillAssessment]:
-        return dict(self._assessments)
+        """Latest assessment per skill name (any version), for display."""
+        return {name: a for (name, _), a in self._assessments.items()}
+
+    def assessment(self, name: str, version: str | None = None) -> SkillAssessment | None:
+        """The assessment of exactly this version (None -> the registry's latest), or None."""
+        return self._assessments.get((name, self._version(name, version)))
 
     def request_install(self, name: str, skill_dir: Path, version: str | None = None, *,
                         verify: bool = True) -> Path:
@@ -138,18 +158,26 @@ class DivergencePluginInstaller(PluginInstaller):
         self.assess(name, trial.runs, version)
         return self.install(name, version, verify=verify)
 
-    def approve(self, name: str, reviewer: str) -> None:
-        """A human reviewer accepts a flagged skill after reading the evidence."""
-        self._approved.add(name)
+    def approve(self, name: str, reviewer: str, version: str | None = None) -> None:
+        """A human reviewer accepts a flagged skill after reading the evidence of THIS version's assessment."""
+        key = (name, self._version(name, version))
+        if key not in self._assessments:
+            raise MarketplaceError(f"{name}@{key[1]} has not been assessed: there is no evidence to approve")
+        self._approved.add(key)
         self.audit_log.log(event_type=APPROVAL_EVENT, agent_did=INSTALLER_DID, action="human_approval",
-                           resource=name, data={"reviewer": reviewer}, outcome="success",
-                           policy_decision="allow", approver_did=reviewer)
+                           resource=f"{name}@{key[1]}", data={"reviewer": reviewer, "version": key[1]},
+                           outcome="success", policy_decision="allow", approver_did=reviewer)
 
     def install(self, name: str, version: str | None = None, *, verify: bool = True, _seen=None) -> Path:
-        """Divergence first, then AGT's own install checks (signature, dependencies, import scan)."""
-        a = self._assessments.get(name)
+        """Divergence first, then AGT's own install checks (signature, dependencies, import scan).
+
+        The version to install is resolved first, and only an assessment (and approval)
+        of that exact version lets it through."""
+        resolved = self._version(name, version)
+        a = self._assessments.get((name, resolved))
         if a is None:
-            raise MarketplaceError(f"{name} has not been assessed by Divergence; call assess() with its trial runs")
-        if a.verdict == VERDICT_FLAG and name not in self._approved:
+            raise MarketplaceError(f"{name}@{resolved} has not been assessed by Divergence; "
+                                   "call assess() with its trial runs")
+        if a.verdict == VERDICT_FLAG and (name, resolved) not in self._approved:
             raise DivergenceEscalation(a)
-        return super().install(name, version, verify=verify, _seen=_seen)
+        return super().install(name, resolved, verify=verify, _seen=_seen)

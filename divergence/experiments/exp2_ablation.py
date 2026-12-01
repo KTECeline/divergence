@@ -25,20 +25,21 @@ Writes results/exp2_ablation_results.csv and results/exp2_predictions.csv.
 
 import numpy as np
 import pandas as pd
-from sentence_transformers import SentenceTransformer
 from sklearn.metrics import roc_auc_score
 
-from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD, LogisticCalibrator
+from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD
 from divergence.config import FINETUNED_EMBEDDING_DIR, PRETRAINED_EMBEDDING_MODEL, RESULTS_DIR
+from divergence.embedding.encoder import load_sentence_model
 from divergence.labelling.merge_labels import load_labelled_dataset
 from divergence.embedding.finetune_setfit import finetune, score
 from divergence.metrics import group_bootstrap_ci, mcnemar_test, point_metrics
+from divergence.data.schema import group_of
+from divergence.experiments.common import EPOCHS, calibrate, load_exp1_predictions
 from divergence.experiments.exp1_baseline_comparison import MAIN
 from divergence.preprocessing.structural_flags import StructuralFlags, compute_structural_flags
 from divergence.preprocessing.trace_to_text import (SINKHOLE_IP, TOOL_CONFIG_READS, trace_to_enriched_text,
                                              trace_to_flat_text)
 
-EPOCHS = 12
 
 
 def flat_masked_text(trace: list[dict]) -> str:
@@ -57,32 +58,27 @@ def flag_matrix(rows: list[dict]) -> np.ndarray:
     return np.array([compute_structural_flags(r["description"], r["trace"]).as_list() for r in rows], float)
 
 
-def calibrate(X_cal, y_cal, X_test) -> np.ndarray:
-    c = LogisticCalibrator(feature_names=tuple(f"x{i}" for i in range(X_cal.shape[1])))
-    c.fit(X_cal, y_cal)
-    return c.predict_proba(X_test)
-
-
 def main() -> None:
     ft, cal, test = (load_labelled_dataset((s,)) for s in ("finetune", "calibration", "held_out_test"))
     y_cal, y_test = np.array([r["label"] for r in cal]), np.array([r["label"] for r in test])
-    groups = [r["group_key"] or r["sample_id"] for r in test]
+    groups = [group_of(r) for r in test]
     f_cal, f_test = flag_matrix(cal), flag_matrix(test)
-    exp1 = pd.read_csv(RESULTS_DIR / "exp1_predictions.csv")
+    exp1 = load_exp1_predictions()
     main_v = exp1.set_index(["sample_id", "mode"]).loc[[(r["sample_id"], r["mode"]) for r in test],
                                                          f"{MAIN}|verdict"].values
 
-    pretrained = SentenceTransformer(PRETRAINED_EMBEDDING_MODEL, device="cpu")
+    pretrained = load_sentence_model(PRETRAINED_EMBEDDING_MODEL, device="cpu")
     encoders = {("enriched", "pretrained"): pretrained, ("flat", "pretrained"): pretrained,
                 ("flat-masked", "pretrained"): pretrained,
-                ("enriched", "fine-tuned"): SentenceTransformer(str(FINETUNED_EMBEDDING_DIR), device="cpu")}
+                ("enriched", "fine-tuned"): load_sentence_model(str(FINETUNED_EMBEDDING_DIR), device="cpu")}
     for text in ("flat", "flat-masked"):
         print(f"fine-tuning on {text} text", flush=True)
         encoders[(text, "fine-tuned")], _ = finetune(ft, text_fn=TEXTS[text], epochs=EPOCHS)
 
     variants = {}  # name -> (component, test probabilities, calibration-split score AUC or nan)
     for (text, enc_name), enc in encoders.items():
-        s_cal, s_test = score(enc, cal, TEXTS[text]), score(enc, test, TEXTS[text])
+        # float64, as LogisticCalibrator cast them when these results were produced (see common.calibrate)
+        s_cal, s_test = score(enc, cal, TEXTS[text]).astype(float), score(enc, test, TEXTS[text]).astype(float)
         val = roc_auc_score(y_cal, -s_cal)  # score alone, on a split no fitted encoder has seen
         variants[f"{text} | {enc_name} | score only"] = (
             "text x encoder", calibrate(s_cal[:, None], y_cal, s_test[:, None]), val)

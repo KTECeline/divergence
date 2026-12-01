@@ -193,6 +193,10 @@ def _run(events, exit_code=0, stderr="", procs=(OPENCODE_START,)):
     (_run([]), "never completed an LLM turn"),                              # OpenCode started, no answer
     (_run([{"type": "step_start"}]), "never completed an LLM turn"),
     (_run([], exit_code=-1, stderr="Container execution timed out", procs=()), "did not finish .*timed out"),
+    # audit F14: OpenCode started, but not as the first traced event and without the wrapper
+    (_run([], procs=[{"syscall": "clone", "return": 18}, "not-an-event",
+                     {"syscall": "execve", "args": '"/usr/local/bin/opencode", ["opencode", "run", "Load the'}]),
+     "never completed an LLM turn"),
 ])
 def test_run_failure_names_the_cause(result, expected):
     import re

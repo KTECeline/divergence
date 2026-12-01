@@ -415,7 +415,10 @@ unset OPENROUTER_API_KEY
 
 **Key safety controls:** the OpenRouter key has a $20 credit limit and expires
 on 2027-01-17. A malicious skill can't read the key, but it could spend credit
-through the proxy, and the limit caps that.
+through the proxy, and the limit caps that. Since 2026-12-01, `demo_trial.sh` (the
+install-time trial) takes the proxy off `dvg-isolated` for the direct run and checks it
+is unreachable, so a skill's own code cannot use it; the agent runs still need it.
+(The dataset capture scripts, run once, did not do this.)
 
 **Verification:**
 

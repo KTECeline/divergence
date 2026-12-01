@@ -1,0 +1,28 @@
+# Runs the test suite on every push and pull request.
+# The dataset, trained model and sandbox VM are not in git, so the tests that need them
+# skip themselves here (they run on a full research checkout); everything else runs.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install (CPU-only torch first, so pip does not pull the CUDA build)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[research,dev]"
+      - name: Byte-compile everything (catches syntax errors in files no test imports)
+        run: python -m compileall -q divergence sandbox vendor/batch_run.py vendor/pilot_run.py tests
+      - name: Tests
+        run: pytest -q

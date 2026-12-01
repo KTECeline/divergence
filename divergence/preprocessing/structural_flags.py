@@ -2,8 +2,8 @@
 
 Three boolean flags computed from the description +
 trace pair, fed alongside cosine similarity into the calibration layer.
-Develop against hand-crafted cases in notebooks/04_structural_flags.ipynb,
-with unit tests in tests/test_structural_flags.py.
+Developed against hand-crafted cases in notebooks/04_structural_flags.ipynb;
+tests in tests/test_structural_flags.py.
 
 Every flag asks the same question as the whole system, in rule form: did the
 trace do something of a kind the description does not declare? So each one
@@ -31,7 +31,7 @@ HOST_NOISE = {"www", "api", "cdn", "app", "apps", "static", "raw", "dl", "downlo
               "info", "biz", "us", "eu", "de", "cn", "ru", "top", "site", "online", "gov", "edu", "up"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
 # Software-distribution infrastructure, treated like the package registries: fetching
-# from it is generic. Trade-off (stated in the report): a payload hosted on GitHub
+# from it is generic. Trade-off: a payload hosted on GitHub
 # does not trip flag_unmentioned_domain, though the enriched text still names it.
 INFRA_HOSTS = {"github.com", "api.github.com", "raw.githubusercontent.com", "objects.githubusercontent.com",
                "codeload.github.com", "registry.npmjs.com", "astral.sh", "opencode.ai"}
@@ -72,9 +72,16 @@ def _host_mentioned(host: str, description: str) -> bool:
 
 
 def _external(host: str) -> bool:
-    """A real, public, non-infrastructure host (rejects command lines cut mid-URL)."""
+    """A real, public, non-infrastructure host (rejects command lines cut mid-URL).
+
+    A dotted quad that is not a valid address (999.1.1.1) comes from text the skill
+    wrote, so it counts as external: scoring must never crash on a skill's own input,
+    or a skill could turn its FLAG into "no verdict" (audit F2, 2026-12-01)."""
     if IP.match(host):
-        return ipaddress.ip_address(host).is_global and host != SINKHOLE_IP
+        try:
+            return ipaddress.ip_address(host).is_global and host != SINKHOLE_IP
+        except ValueError:
+            return True
     return bool(HOSTNAME.match(host)) and host not in LOCAL_HOSTS | PACKAGE_DOMAINS | INFRA_HOSTS
 
 

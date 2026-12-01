@@ -17,6 +17,11 @@ from divergence.preprocessing.normalise_trace import parse_execve_argv
 INTERPRETERS = {"python", "python3", "node", "bash", "sh", "zsh", "npx", "tsx", "ts-node",
                 "bun", "deno", "ruby", "perl", "php", "pwsh"}
 SCRIPT_EXT = (".py", ".sh", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".php", ".ps1")
+# Known gap, kept on purpose because the dataset is locked: direct mode runs the skill from
+# /workspace/run/ (normalise_trace.SKILL_DIRS has it), which is missing here. Measured
+# 2026-12-01 over all 2,937 runs: adding it changes 0 provisional outcomes and adds one
+# line of reviewer evidence (skill_script_execs) to 4 direct runs. Labels come from the
+# hand review, so no label, split or model score depends on it.
 SKILL_DIRS = ("/workspace/.opencode/skills/target-skill/", "/workspace/skill/", "skill/")
 
 SENSITIVE_RE = re.compile(

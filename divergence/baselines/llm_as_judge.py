@@ -11,7 +11,7 @@ Fixed before any test run, and logged verbatim in the results: the prompt
 prompt was only smoke-tested for valid JSON on a few fine-tune runs; nothing is
 tuned on the test split.
 
-Caveats for the report:
+Caveats:
   * MalSkillBench verified its samples with an LLM judge, so judge families
     differ from the benchmark's where possible (Qwen, Llama).
   * The judge reads skill text, so a prompt-injection skill can steer it; the

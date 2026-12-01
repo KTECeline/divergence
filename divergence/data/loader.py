@@ -7,17 +7,22 @@ Sources:
   * data/raw/traces/batch_out/ (Stage 2) -> the run's raw evidence, normalised
     by divergence/preprocessing/normalise_trace.py.
 
+build_mode_samples() is the one build loop for every execution mode; this module
+uses it for the aligned-agent runs, loader_direct.py and loader_instructed.py for
+the other two modes, each passing only what differs (outcome rule, metadata).
+
 Run:  python -m divergence.data.loader
 """
 
 import csv
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
 
-from divergence.config import INVENTORY_PATH, SAMPLES_PATH, SKILLS_DIR, TRACES_DIR, TRACES_SUMMARY_PATH
+from divergence.config import INVENTORY_PATH, SAMPLES_PATH, SKILLS_DIR, TRACES_DIR
 from divergence.data.outcome import SCRIPT_EXT, provisional_outcome, signals
 from divergence.data.schema import SkillSample
 from divergence.preprocessing.normalise_trace import attribution_coverage, normalise
@@ -124,13 +129,26 @@ def parse_skill_md(text: str) -> tuple[str, str, str, str]:
     return name, " ".join(desc.split()), body, source
 
 
-def build_samples(traces_dir: Path = TRACES_DIR, skills_dir: Path = SKILLS_DIR) -> list[SkillSample]:
+def build_mode_samples(traces_dir: Path, execution_mode: str,
+                       outcome: Callable[[dict, list[dict]], str],
+                       metadata: Callable[[dict, dict], dict],
+                       skills_dir: Path = SKILLS_DIR) -> list[SkillSample]:
+    """One SkillSample per row of <traces_dir>/summary.csv, for any execution mode.
+
+    outcome(signals, actions)   the mode's provisional-outcome rule (outcome.py)
+    metadata(row, run)          the mode's own metadata fields, in order; `run` holds
+                                "sample_id" and "attribution_coverage". The fields every
+                                mode shares (folder, SKILL.md body, description source)
+                                come first.
+    Every mode keeps the skill's sample_id, so its frozen split follows the skill.
+    """
     inv = load_inventory()
     with open(traces_dir / "summary.csv", newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     samples = []
     for row in rows:
         label, folder = row["label"], row["skill"]
+        sample_id = f"{label}/{folder}"
         skill_dir = skills_dir / label / folder
         name, desc, body, desc_source = parse_skill_md((skill_dir / "SKILL.md").read_text(encoding="utf-8", errors="replace"))
         result = json.loads((traces_dir / "results" / label / f"{folder}.json").read_text(encoding="utf-8"))
@@ -138,8 +156,9 @@ def build_samples(traces_dir: Path = TRACES_DIR, skills_dir: Path = SKILLS_DIR) 
         script_files = {p.name for p in skill_dir.rglob("*") if p.is_file() and p.name.endswith(SCRIPT_EXT)}
         sig = signals(result, actions, script_files)
         tax = inv.get(folder, {}) if label == "malware" else {}
+        run = {"sample_id": sample_id, "attribution_coverage": round(attribution_coverage(result), 3)}
         samples.append(SkillSample(
-            sample_id=f"{label}/{folder}",
+            sample_id=sample_id,
             skill_name=name or folder,
             description=desc,
             trace=actions,
@@ -150,21 +169,30 @@ def build_samples(traces_dir: Path = TRACES_DIR, skills_dir: Path = SKILLS_DIR) 
             insertion_strategy=tax.get("insertion"),
             group_key=group_key(folder, tax.get("source")),
             has_scripts=(skill_dir / "scripts").is_dir(),
-            observed_outcome=provisional_outcome(sig),
+            execution_mode=execution_mode,
+            observed_outcome=outcome(sig, actions),
             signals=sig,
-            timed_out=row.get("timed_out") == "True",
-            metadata={
-                "folder": folder,
-                "skill_md_body": body,
-                "description_source": desc_source,
-                "agent_model": row.get("model"),
-                "trigger": row.get("trigger"),
-                "duration_s": float(row.get("duration_s") or 0),
-                "attribution_coverage": round(attribution_coverage(result), 3),
-                "batch_outcome_v1": row.get("observed_outcome"),  # batch_run.py heuristic, superseded
-            },
+            timed_out=str(row.get("timed_out")).lower() == "true",
+            metadata={"folder": folder, "skill_md_body": body, "description_source": desc_source,
+                      **metadata(row, run)},
         ))
     return samples
+
+
+def _agent_metadata(row: dict, run: dict) -> dict:
+    return {
+        "agent_model": row.get("model"),
+        "trigger": row.get("trigger"),
+        "duration_s": float(row.get("duration_s") or 0),
+        "attribution_coverage": run["attribution_coverage"],
+        "batch_outcome_v1": row.get("observed_outcome"),  # batch_run.py heuristic, superseded
+    }
+
+
+def build_samples(traces_dir: Path = TRACES_DIR, skills_dir: Path = SKILLS_DIR) -> list[SkillSample]:
+    """Stage 2: the aligned-agent runs (batch_out/)."""
+    return build_mode_samples(traces_dir, "agent", lambda sig, _: provisional_outcome(sig), _agent_metadata,
+                              skills_dir)
 
 
 def save_samples(samples: list[SkillSample], path: Path = SAMPLES_PATH) -> None:

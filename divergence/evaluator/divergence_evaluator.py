@@ -2,8 +2,7 @@
 
 Follows the shape of AGT's own PromptDefenseEvaluator
 (`agent_compliance.prompt_defense`, AGT 4.1.0): a deterministic evaluator with
-`evaluate()` returning a report object that has `to_dict()` / `to_json()`.
-Cite this precedent in report section 2.4.3.4:
+`evaluate()` returning a report object that has `to_dict()` / `to_json()`:
 
     evaluator = DivergenceEvaluator()
     result = evaluator.evaluate(skill_description, agt_audit_log)
@@ -27,7 +26,7 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
-from divergence.calibration.logistic_calibrator import FLAG_THRESHOLD, LogisticCalibrator, feature_row
+from divergence.calibration.logistic_calibrator import FEATURES, FLAG_THRESHOLD, LogisticCalibrator, feature_row
 from divergence.config import VERDICT_ALLOW, VERDICT_FLAG
 from divergence.embedding.encoder import Encoder
 from divergence.embedding.similarity import consistency_scores
@@ -103,6 +102,10 @@ class DivergenceEvaluator:
             encoder_dir, calibration_path = resolve_model()  # repo models/, DIVERGENCE_MODEL_DIR or the Hub
         self.encoder = encoder or Encoder(str(encoder_dir))
         self.calibrator = calibrator or LogisticCalibrator.load(calibration_path)
+        if self.calibrator.feature_names != FEATURES:
+            # feature_row() always builds FEATURES in this order; other weights would silently mis-score
+            raise ValueError(f"calibrator features {self.calibrator.feature_names} do not match the "
+                             f"evaluator's {FEATURES}")
         self.weights = self.calibrator.coefficients()
 
     def evaluate(self, skill_description: str, audit_log: list,

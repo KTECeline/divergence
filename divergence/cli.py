@@ -47,7 +47,17 @@ import time
 import warnings
 from pathlib import Path
 
-warnings.filterwarnings("ignore", category=DeprecationWarning)
+# AGT 4.1.0 warns about its OWN legacy package names when it imports itself, and a pydantic
+# model inside it uses a pydantic-1 option; neither is something a Divergence user can act
+# on. Only these are hidden, and only when the CLI runs (not when divergence is imported).
+AGT_NOISE = (r".* is deprecated\. Use agent-governance-toolkit-core instead",
+             r"`json_encoders` is deprecated")
+
+
+def _quiet_agt_warnings() -> None:
+    for message in AGT_NOISE:
+        warnings.filterwarnings("ignore", message=message, category=DeprecationWarning)
+
 
 EXIT_OK, EXIT_FLAG, EXIT_INPUT, EXIT_TRIAL, EXIT_MODEL, EXIT_ERROR, EXIT_AGT = 0, 1, 2, 3, 4, 5, 6
 NOTHING_OBSERVED = "nothing was observed during the trial; this is not evidence the skill is safe"
@@ -217,15 +227,17 @@ def cmd_install(args) -> int:
     description = _skill_description(skill_dir / "SKILL.md")
     name = plugin_name(skill_dir.name)
 
-    if args.traces_root:
-        label = args.label or (args.skill.split("/", 1)[0] if args.skill else "candidate")
-        runner = CapturedTraceRunner(args.traces_root, label, with_agent=args.with_agent)
-    else:
-        runner = LimaTrialRunner(args.vm, with_agent=args.with_agent)
-
     out_root = Path(args.out) if args.out else (RESULTS_DIR / "install" if IS_DEV_CHECKOUT else Path("divergence_installs"))
     run_dir = _fresh_run_dir(out_root, name)
     (run_dir / "plugins").mkdir()
+
+    if args.traces_root:
+        label = args.label or (args.skill.split("/", 1)[0] if args.skill else "candidate")
+        runner = CapturedTraceRunner(args.traces_root, label, with_agent=args.with_agent)
+    elif IS_DEV_CHECKOUT:  # research repo: trials sit next to the dataset traces
+        runner = LimaTrialRunner(args.vm, with_agent=args.with_agent)
+    else:  # everything one install request produced, in one folder
+        runner = LimaTrialRunner(args.vm, with_agent=args.with_agent, local_root=run_dir / "trials")
     # A fresh demo marketplace: in a real one the publisher signs the manifest; here a demo key does.
     author = "demo-publisher"
     registry = PluginRegistry(run_dir / "registry.json")
@@ -362,6 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     from divergence.evaluator.agt_adapter import TraceFormatError
     from divergence.model_store import ModelNotFound
+    _quiet_agt_warnings()
     args = build_parser().parse_args(argv)  # argparse itself exits 2 on bad arguments
     try:
         return args.func(args)
