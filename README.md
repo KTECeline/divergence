@@ -40,6 +40,7 @@ encoder files plus `calibration_model.json`.
 
 ```bash
 divergence evaluate --skill-md path/to/SKILL.md --trace run.json        # add --json for the result object
+divergence evaluate --skill-md path/to/SKILL.md --trace run.json --html report.html   # + a visual report
 ```
 
 `--trace` takes a raw sandbox run result, an exported AGT `AuditLog` (`{"entries": [...]}`), a
@@ -63,7 +64,9 @@ except DivergenceEscalation as e:
 a sealed sandbox first, so it works on a skill that has never been run. This needs the sandbox
 VM; the next section builds it with one command.
 **Run untrusted skills only inside a Linux VM, never directly on Docker Desktop.** Use
-`--traces-root DIR` to assess trials captured earlier instead.
+`--traces-root DIR` to assess trials captured earlier instead. Each install run writes
+`install_report.json`, `agt_audit_log.json` and `report.html` (open it in any browser: the
+description next to the trace, flagged steps highlighted, the flags and the explanation).
 
 Exit codes: 0 allow/installed, 1 flag/blocked (and nothing else), 2 invalid input (a trace,
 description or argument that cannot be read), 3 sandbox trial failed or produced no run, 4 model not
@@ -154,6 +157,7 @@ see `divergence/config.py`). The local patches applied for sandbox runs are in
 ```
 divergence/                 the pip package
 ├── cli.py                  `divergence evaluate | install`
+├── report_html.py          static HTML report (`evaluate --html`, `install`'s report.html)
 ├── config.py               all paths and constants
 ├── model_store.py          finds the trained model (local folder or Hugging Face)
 ├── metrics.py              AUC, bootstrap CIs, McNemar (used by experiments + tests)

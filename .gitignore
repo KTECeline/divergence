@@ -64,3 +64,6 @@ graphify-out/
 .vscode/
 *.swp
 release/hf_bundle/
+# FYP report-check skill and its outputs (local only, never pushed)
+.claude/
+notes/doc_check/

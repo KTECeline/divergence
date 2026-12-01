@@ -9,6 +9,7 @@
 
 Examples:
   divergence evaluate --skill-md path/to/SKILL.md --trace run.json
+  divergence evaluate --skill-md path/to/SKILL.md --trace run.json --html report.html
   divergence evaluate --description "Formats markdown tables" --trace agt_audit_log.json \\
                       --os-events os_events.json
   divergence setup-sandbox                                # once; 10 to 20 minutes
@@ -161,11 +162,36 @@ def cmd_evaluate(args) -> int:
     os_events = _read_json(args.os_events, "OS events file") if args.os_events else None
     if os_events is not None and not isinstance(os_events, list):
         raise InputError(f"OS events file {args.os_events}: expected a JSON list, got {type(os_events).__name__}")
-    result = DivergenceEvaluator().evaluate(description, trace, os_events)
+    evaluator = DivergenceEvaluator()
+    result = evaluator.evaluate(description, trace, os_events)
     if _nothing_observed(result):  # said first, before any verdict; with --json on stderr so stdout stays JSON
         print(f"NOTICE: {NOTHING_OBSERVED}\n", file=sys.stderr if args.json else sys.stdout)
     print(result.to_json() if args.json else result.reasoning)
+    if args.html:
+        from divergence.evaluator.agt_adapter import to_divergence_trace
+        skill = args.skill_md.parent.name if args.skill_md else args.trace.stem
+        runs = [{"mode": "evaluated", "result": result.to_dict(), "trace": to_divergence_trace(trace, os_events)}]
+        _write_html(args.html, skill, description, runs, weights=getattr(evaluator, "weights", None))
+        print(_open_hint(args.html), file=sys.stderr if args.json else sys.stdout)
     return EXIT_FLAG if (args.fail_on_flag and result.verdict == "FLAG") else EXIT_OK
+
+
+def _open_hint(path: Path) -> str:
+    """Where the HTML report is and the command that opens it on this machine."""
+    import shlex
+    opener = {"darwin": "open", "win32": "start"}.get(sys.platform, "xdg-open")
+    p = Path(path).resolve()
+    return f"\nHTML report: {p.as_uri()}\n  open it:   {opener} {shlex.quote(str(p))}"
+
+
+def _write_html(path: Path, skill: str, description: str, runs: list[dict], **extra) -> None:
+    from divergence import __version__
+    from divergence.report_html import render_report
+    try:
+        Path(path).write_text(render_report(skill, description, runs, version=f"divergence-agt {__version__}",
+                                            **extra), encoding="utf-8")
+    except OSError as e:
+        raise InputError(f"cannot write the HTML report {path}: {e}") from None
 
 
 def cmd_install(args) -> int:
@@ -261,7 +287,15 @@ def cmd_install(args) -> int:
               "traces_root": str(trial.traces_root), **installer.assessments[name].to_agt_evidence()}
     (run_dir / "install_report.json").write_text(json.dumps(report, indent=1))
     (run_dir / "agt_audit_log.json").write_text(json.dumps(export, default=str, indent=1))
+    from divergence.evaluator.agt_adapter import to_divergence_trace
+    results = installer.assessments[name].runs
+    runs = [{"mode": t.mode, "result": results[t.mode].to_dict(),
+             "trace": to_divergence_trace(t.audit_entries, t.os_events)} for t in trial.runs if t.mode in results]
+    _write_html(run_dir / "report.html", name, description, runs, outcome=outcome, parity=trial.parity,
+                audit={"entries": export["entry_count"], "valid": ok},
+                weights=getattr(installer.evaluator, "weights", None))
     print(f"saved {run_dir}/install_report.json and agt_audit_log.json")
+    print(_open_hint(run_dir / "report.html"))
     return code
 
 
@@ -302,6 +336,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--os-events", type=Path, help="sandbox OS events per AGT entry (with an AGT log)")
     ev.add_argument("--json", action="store_true", help="print the full result object as JSON")
     ev.add_argument("--fail-on-flag", action="store_true", help="exit code 1 on FLAG (for CI)")
+    ev.add_argument("--html", type=Path, help="also write a static HTML report to this path")
     ev.set_defaults(func=cmd_evaluate)
 
     ins = sub.add_parser("install", help="Option B: sandbox trial -> Divergence -> AGT install / escalate")

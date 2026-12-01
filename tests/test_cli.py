@@ -213,6 +213,8 @@ def test_install_allow_installs_and_writes_the_report(tmp_path, capsys, monkeypa
     assert report["verdict"] == "ALLOW" and report["suggested_policy_decision"] == "allow"
     assert set(report["runs"]) == {"direct", "instructed"}
     assert json.loads((run_dir / "agt_audit_log.json").read_text())["entry_count"] > 0
+    html = (run_dir / "report.html").read_text()
+    assert "ALLOW" in html and "direct run" in html and "instructed run" in html and "Merkle chain" in html
 
 
 def test_install_flag_blocks_with_exit_1_until_approved(tmp_path, capsys, monkeypatch, captured):
