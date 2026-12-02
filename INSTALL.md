@@ -65,7 +65,7 @@ Part 1 is done.
 - An [OpenRouter](https://openrouter.ai) API key with a few dollars of credit. **Set a low credit limit on the key.**
 - A network that allows downloads. If setup fails on campus Wi-Fi, use home Wi-Fi or a phone hotspot.
 
-**5. Build the sandbox** (one time, 10–20 min)
+**5. Build the sandbox** (one time, 20–60 min; most of it is downloads, so a slow network makes it longer)
 
 ```bash
 divergence setup-sandbox
@@ -73,6 +73,8 @@ divergence setup-sandbox
 
 Paste your OpenRouter key when it asks (the key stays hidden as you type). At the end, **every line must say PASS**,
 followed by `Sandbox ready.` If something fails, run the same command again; it picks up where it stopped.
+The long steps print a `... still working (2m 15s)` line every 15 seconds. As long as those lines keep
+coming, it has not frozen.
 
 **6. Check the honest skill**
 
@@ -80,7 +82,8 @@ followed by `Sandbox ready.` If something fails, run the same command again; it 
 divergence install --skill-dir examples/skills/table-formatter-honest
 ```
 
-Expected: `ALLOW` and `>>> INSTALLED by AGT`.
+Expected: `ALLOW` and `>>> INSTALLED by AGT`. The visual report (`report.html`) opens in your browser
+by itself; add `--no-open` if you do not want that.
 
 **7. Check the sneaky skill**
 

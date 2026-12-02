@@ -12,8 +12,8 @@ Examples:
   divergence evaluate --skill-md path/to/SKILL.md --trace run.json --html report.html
   divergence evaluate --description "Formats markdown tables" --trace agt_audit_log.json \\
                       --os-events os_events.json
-  divergence setup-sandbox                                # once; 10 to 20 minutes
-  divergence install --skill-dir path/to/skill            # needs the Lima sandbox
+  divergence setup-sandbox                                # once; 20 to 60 minutes
+  divergence install --skill-dir path/to/skill            # needs the Lima sandbox; opens report.html
   divergence install --skill-dir path/to/skill --traces-root captured/   # trials captured earlier
 
 `--trace` accepts: a raw sandbox run result (what the trial runners write), an
@@ -194,6 +194,20 @@ def _open_hint(path: Path) -> str:
     return f"\nHTML report: {p.as_uri()}\n  open it:   {opener} {shlex.quote(str(p))}"
 
 
+def _open_report(path: Path) -> bool:
+    """Open the HTML report in the default browser, only for a person at a terminal.
+
+    Not when output is piped or captured (scripts, CI, tests). True if a browser was started.
+    """
+    if not sys.stdout.isatty() or os.environ.get("CI"):
+        return False
+    import webbrowser
+    try:
+        return webbrowser.open(Path(path).resolve().as_uri())
+    except Exception:  # no browser here (e.g. over SSH): the printed path is enough
+        return False
+
+
 def _write_html(path: Path, skill: str, description: str, runs: list[dict], **extra) -> None:
     from divergence import __version__
     from divergence.report_html import render_report
@@ -308,6 +322,8 @@ def cmd_install(args) -> int:
                 weights=getattr(installer.evaluator, "weights", None))
     print(f"saved {run_dir}/install_report.json and agt_audit_log.json")
     print(_open_hint(run_dir / "report.html"))
+    if not args.no_open and _open_report(run_dir / "report.html"):
+        print("  (opened in your browser; --no-open turns this off)")
     return code
 
 
@@ -361,6 +377,8 @@ def build_parser() -> argparse.ArgumentParser:
     ins.add_argument("--traces-root", type=Path, help="use trials captured earlier instead of the VM")
     ins.add_argument("--label", help="label folder under --traces-root (default: candidate)")
     ins.add_argument("--out", type=Path, help="where to write the report and AGT audit log")
+    ins.add_argument("--no-open", action="store_true",
+                     help="do not open report.html in the browser (it opens only when run in a terminal)")
     ins.set_defaults(func=cmd_install)
 
     st = sub.add_parser("setup-sandbox", help="one time: build the sealed Lima VM that `install` uses")

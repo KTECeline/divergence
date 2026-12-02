@@ -5,6 +5,7 @@ The model is faked (as in test_evaluator), so these run without the trained file
 
 import io
 import json
+import sys
 import tarfile
 
 import pytest
@@ -338,3 +339,19 @@ def test_failed_agent_run_gives_no_verdict_from_either_command(tmp_path, capsys,
         assert cli.main(argv) == code
         out, err = capsys.readouterr()
         assert "HTTP 401" in err and "FLAG" not in out and "ALLOW" not in out
+
+
+def test_install_opens_the_report_only_at_a_terminal(tmp_path, capsys, monkeypatch, captured):
+    import webbrowser
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or True)
+    monkeypatch.delenv("CI", raising=False)
+    _fake_installer_model(monkeypatch, -50.0)
+    assert cli.main(captured) == 0                       # captured stdout is not a terminal
+    assert opened == []
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
+    assert cli.main(captured) == 0
+    assert len(opened) == 1 and opened[0].startswith("file://") and opened[0].endswith("/report.html")
+    assert "opened in your browser" in capsys.readouterr().out
+    assert cli.main(captured + ["--no-open"]) == 0
+    assert len(opened) == 1

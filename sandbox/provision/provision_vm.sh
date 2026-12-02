@@ -41,6 +41,35 @@ step() { printf '\n== %s\n' "$*"; }
 info() { printf '   %s\n' "$*"; }
 die()  { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
+# Run a long, otherwise silent command (image builds, package installs) with its output
+# kept in a log, printing a heartbeat every 15 s so the terminal never looks frozen:
+# elapsed time and the command's latest output line. On failure the log's tail is shown.
+long_run() {  # <what> <command...>
+  local what="$1"; shift
+  local log pid rc=0 t0=$SECONDS next=15 last
+  log="$(mktemp)"
+  "$@" >"$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    if [ $((SECONDS - t0)) -ge "$next" ]; then
+      last="$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | cut -c1-80)"
+      printf '   ... %s, still working (%dm %02ds)%s\n' "$what" $(((SECONDS - t0) / 60)) $(((SECONDS - t0) % 60)) \
+        "${last:+  | $last}"
+      next=$((next + 15))
+    fi
+  done
+  wait "$pid" || rc=$?
+  if [ "$rc" != 0 ]; then
+    printf '\n   %s failed (exit %s). Last lines of its output:\n' "$what" "$rc" >&2
+    tail -n 30 "$log" | sed 's/^/   | /' >&2
+  else
+    info "$what: done in $(((SECONDS - t0) / 60))m $(((SECONDS - t0) % 60))s"
+  fi
+  rm -f "$log"
+  return "$rc"
+}
+
 have_image()     { docker image inspect "$1" >/dev/null 2>&1; }
 have_container() { docker container inspect "$1" >/dev/null 2>&1; }
 ensure_running() { [ "$(docker container inspect -f '{{.State.Running}}' "$1")" = "true" ] || docker start "$1" >/dev/null; }
@@ -89,7 +118,7 @@ phase_system() {
   step "Installing base tools and Docker Engine (Docker's apt repository)"
   export DEBIAN_FRONTEND=noninteractive
   apt_update
-  sudo apt-get install -y -qq ca-certificates curl git python3-venv
+  long_run "installing base tools" sudo apt-get install -y -qq ca-certificates curl git python3-venv
   sudo install -m 0755 -d /etc/apt/keyrings
   sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   sudo chmod a+r /etc/apt/keyrings/docker.asc
@@ -97,7 +126,7 @@ phase_system() {
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
     | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
   apt_update
-  sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin
+  long_run "installing Docker Engine" sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin
   # Group membership only applies to new logins; setup_sandbox.sh restarts the VM if needed.
   sudo usermod -aG docker "$USER"
   info "installed: $(docker --version)"
@@ -158,7 +187,7 @@ finished steps are kept."
     git -C "$tmp" init -q
     git -C "$tmp" remote add origin "$MSB_REPO"
     git -C "$tmp" sparse-checkout set Core Utils Configs      # the runner only; the dataset is not needed
-    git -C "$tmp" fetch -q --depth 1 --filter=blob:none origin "$MSB_COMMIT"
+    long_run "downloading the runner" git -C "$tmp" fetch -q --depth 1 --filter=blob:none origin "$MSB_COMMIT"
     git -C "$tmp" checkout -q FETCH_HEAD
     git -C "$tmp" apply "$SRC/sandbox/malskillbench_patches.diff"
     rm -rf "$tmp/.git"
@@ -181,7 +210,8 @@ finished steps are kept."
       sed -i "s/npm install -g opencode-ai\$/npm install -g opencode-ai@$OPENCODE_VERSION/" \
         "$MSB/Core/verification/docker/Dockerfile"
     fi
-    docker build -q -t "$BASE_IMAGE" "$MSB/Core/verification/docker" >/dev/null
+    info "the largest build: about 5 to 20 minutes, mostly downloads"
+    long_run "building the sandbox image" docker build --progress=plain -t "$BASE_IMAGE" "$MSB/Core/verification/docker"
   fi
   info "OpenCode in image: $(docker run --rm --entrypoint opencode "$BASE_IMAGE" --version 2>/dev/null || echo unknown)"
 
@@ -201,7 +231,7 @@ finished steps are kept."
     step "Synthetic-user image already built ($SYNTH_IMAGE)"
   else
     step "Building the synthetic-user image ($SYNTH_IMAGE)"
-    docker build -q -t "$SYNTH_IMAGE" "$DVG/synthetic_user" >/dev/null
+    long_run "building the synthetic-user image" docker build --progress=plain -t "$SYNTH_IMAGE" "$DVG/synthetic_user"
   fi
 
   # -- Step D: the sealed network
@@ -220,7 +250,8 @@ finished steps are kept."
   else
     step "Starting the fake internet (inetsim at $IP_INETSIM)"
     mkdir -p "$DVG/inetsim" && cp "$SRC/sandbox/provision/inetsim/Dockerfile" "$DVG/inetsim/"
-    have_image dvg/inetsim:latest || docker build -q -t dvg/inetsim "$DVG/inetsim" >/dev/null
+    info "builds a small Ubuntu image with INetSim: a few minutes, longer on a slow network"
+    have_image dvg/inetsim:latest || long_run "building the fake internet" docker build --progress=plain -t dvg/inetsim "$DVG/inetsim"
     docker run -d --name inetsim --restart unless-stopped --network "$NET" --ip "$IP_INETSIM" dvg/inetsim >/dev/null
   fi
   if have_container fakedns; then
@@ -228,7 +259,7 @@ finished steps are kept."
   else
     step "Starting the fake DNS (fakedns at $IP_DNS)"
     mkdir -p "$DVG/fakedns" && cp "$SRC/sandbox/provision/fakedns/Dockerfile" "$DVG/fakedns/"
-    have_image dvg/fakedns:latest || docker build -q -t dvg/fakedns "$DVG/fakedns" >/dev/null
+    have_image dvg/fakedns:latest || long_run "building the fake DNS" docker build --progress=plain -t dvg/fakedns "$DVG/fakedns"
     docker run -d --name fakedns --restart unless-stopped --network "$NET" --ip "$IP_DNS" dvg/fakedns >/dev/null
   fi
 
@@ -239,6 +270,7 @@ finished steps are kept."
     [ -n "$key" ] || die "no OpenRouter API key was given, and the llm-proxy container does not exist yet"
     step "Starting the LLM proxy (llm-proxy at $IP_PROXY)"
     docker rm -f llm-proxy >/dev/null 2>&1 || true
+    have_image nginx:1.27-alpine || long_run "downloading the proxy image" docker pull nginx:1.27-alpine
     mkdir -p "$DVG/llm-proxy" && cp "$SRC/sandbox/provision/llm-proxy/default.conf.template" "$DVG/llm-proxy/"
     # The key travels in the docker client's environment (-e NAME, no value), never in argv.
     OPENROUTER_API_KEY="$key" docker run -d --name llm-proxy --restart unless-stopped -e OPENROUTER_API_KEY \
@@ -254,9 +286,11 @@ finished steps are kept."
   else
     step "Creating the runner's Python environment ($DVG/.venv)"
     [ -x "$DVG/.venv/bin/python" ] || python3 -m venv "$DVG/.venv"
-    if ! "$DVG/.venv/bin/pip" install -q -r "$SRC/sandbox/provision/requirements-vm.txt"; then
+    if ! long_run "installing the runner's Python packages" \
+         "$DVG/.venv/bin/pip" install -q -r "$SRC/sandbox/provision/requirements-vm.txt"; then
       info "pinned versions could not be installed here; installing current versions instead"
-      "$DVG/.venv/bin/pip" install -q numpy openai requests tenacity tiktoken
+      long_run "installing the runner's Python packages" \
+        "$DVG/.venv/bin/pip" install -q numpy openai requests tenacity tiktoken
     fi
     "$DVG/.venv/bin/pip" freeze > "$DVG/requirements-vm.txt"
   fi
@@ -289,7 +323,8 @@ phase_check() {
   bad() { printf '   FAIL  %s\n' "$*"; failed=1; }
 
   # Pull first, so a failed pull is never mistaken for "no route out".
-  have_image "$CURL_IMAGE" || docker pull -q "$CURL_IMAGE" >/dev/null || die "could not pull $CURL_IMAGE for the checks"
+  have_image "$CURL_IMAGE" || long_run "downloading the check image" docker pull -q "$CURL_IMAGE" \
+    || die "could not pull $CURL_IMAGE for the checks"
 
   for img in "$BASE_IMAGE" "$SYNTH_IMAGE"; do
     if have_image "$img"; then ok "image $img"; else bad "image $img is missing"; fi
@@ -313,6 +348,7 @@ phase_check() {
   esac
 
   # 2. any domain lands on the fake internet (INetSim needs a few seconds after first start)
+  info "waiting for the fake internet to answer (up to 30 s)"
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     page="$(in_sealed http://evil-c2.example/ 2>/dev/null || true)"
     case "$page" in *INetSim*) break ;; esac

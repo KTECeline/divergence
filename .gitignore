@@ -73,3 +73,4 @@ release/hf_bundle/
 # the AGT 4.1.0 checks, and the code, not the plan, says what was built)
 CLAUDE.md
 notes/doc_check/
+notes/diagrams/

@@ -62,7 +62,7 @@ status="$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null || true)"
 if [ "$CHECK_ONLY" = 1 ]; then
   [ "$status" = "Running" ] || die "VM $VM is ${status:-missing}; run 'divergence setup-sandbox' without --check first"
 elif [ -z "$status" ]; then
-  say "Creating the VM $VM (downloads Ubuntu 24.04; a few minutes)"
+  say "Creating the VM $VM (downloads Ubuntu 24.04, about 600 MB; 2 to 40 minutes depending on the network)"
   limactl start --name "$VM" --tty=false "$HERE/lima/dvg-lab.yaml"
 elif [ "$status" != "Running" ]; then
   say "Starting the VM $VM"
@@ -115,7 +115,7 @@ done
 need_key=$REKEY
 vm 'docker container inspect llm-proxy >/dev/null 2>&1' </dev/null || need_key=1
 
-say "Building the sandbox in the VM (first run: 5 to 15 minutes)"
+say "Building the sandbox in the VM (first run: 10 to 40 minutes, mostly downloads; progress every 15 s)"
 if [ "$need_key" = 1 ]; then
   key="${OPENROUTER_API_KEY:-}"
   if [ -z "$key" ]; then

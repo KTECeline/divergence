@@ -65,8 +65,9 @@ a sealed sandbox first, so it works on a skill that has never been run. This nee
 VM; the next section builds it with one command.
 **Run untrusted skills only inside a Linux VM, never directly on Docker Desktop.** Use
 `--traces-root DIR` to assess trials captured earlier instead. Each install run writes
-`install_report.json`, `agt_audit_log.json` and `report.html` (open it in any browser: the
-description next to the trace, flagged steps highlighted, the flags and the explanation).
+`install_report.json`, `agt_audit_log.json` and `report.html`, which opens in the browser when run from a
+terminal (`--no-open` turns that off): the description next to the trace, flagged steps highlighted, the
+flags and the explanation.
 
 Exit codes: 0 allow/installed, 1 flag/blocked (and nothing else), 2 invalid input (a trace,
 description or argument that cannot be read), 3 sandbox trial failed or produced no run, 4 model not
@@ -94,7 +95,7 @@ credit. A trial costs well under one US cent.
 ```bash
 pip install divergence-agt
 
-divergence setup-sandbox                        # once: asks for the OpenRouter key (input hidden); 10 to 20 minutes
+divergence setup-sandbox                        # once: asks for the OpenRouter key (input hidden); 20 to 60 minutes
 divergence install --skill-dir path/to/your-skill
 ```
 
